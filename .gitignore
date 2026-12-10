@@ -9,3 +9,6 @@ dist/
 !.env.docker.example
 *.docx
 .npm-cache/
+
+# Separate GitHub repo (lexalys-portal-selenium-tests)
+selenium-tests/

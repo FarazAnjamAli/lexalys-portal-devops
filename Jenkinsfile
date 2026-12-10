@@ -100,8 +100,9 @@ pipeline {
                 dir('selenium-tests') {
                     script {
                         // --network host: the test container reaches the app on localhost:8082
+                        // Only this folder is mounted into the container, so the Maven cache lives here too
                         docker.image(env.TEST_IMAGE).inside('--network host --shm-size=1g -e HOME=/tmp') {
-                            sh "APP_URL=http://localhost:${APP_PORT} mvn -B -Dmaven.repo.local=\$WORKSPACE/.m2repo test"
+                            sh "APP_URL=http://localhost:${APP_PORT} mvn -B -Dmaven.repo.local=.m2repo test"
                         }
                     }
                 }

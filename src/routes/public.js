@@ -67,7 +67,7 @@ router.get('/contact', wrap(async (req, res) => {
   await contactPage(res, { values });
 }));
 
-router.post('/contact', contactLimiter, wrap(async (req, res) => {
+router.post('/contact', contactLimiter, wrap(async (req, res, next) => {
   const { values, errors } = validate.lead(req.body);
   if (values.service_id) {
     const s = await db.one('SELECT id FROM services WHERE id = ?', [values.service_id]);
@@ -82,7 +82,9 @@ router.post('/contact', contactLimiter, wrap(async (req, res) => {
       values.service_id, values.budget || null, values.message, req.user ? req.user.id : null]
   );
   req.session.lastLead = { id: result.insertId, name: values.full_name, kind: values.kind };
-  res.redirect('/contact/thanks');
+  // Write the session to MySQL before redirecting, otherwise a fast browser can load
+  // /contact/thanks before lastLead is stored and get sent back to the form.
+  req.session.save((err) => (err ? next(err) : res.redirect('/contact/thanks')));
 }));
 
 router.get('/contact/thanks', (req, res) => {

@@ -15,5 +15,5 @@ route:
 receivers:
   - name: email
     email_configs:
-      - to: "qasimalik@gmail.com"     # testing; changed to qasimalik@gmail.com before submission
+      - to: "qasimalik@gmail.com"     # course instructor
         send_resolved: true

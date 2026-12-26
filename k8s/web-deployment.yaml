@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lexalys-web
+  namespace: a4
+  labels:
+    app: lexalys-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: lexalys-web
+  template:
+    metadata:
+      labels:
+        app: lexalys-web
+    spec:
+      containers:
+        - name: web
+          # The Jenkins pipeline replaces this tag on every build (kubectl set image)
+          image: farazanjamali/lexalys-portal:a4-latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: "3000"
+            - name: DEPLOY_LABEL
+              value: "K3s cluster on AWS EC2 (Assignment 4)"
+            - name: DB_HOST
+              value: lexalys-db-svc
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_NAME
+              value: lexalys_portal
+            - name: DB_USER
+              value: lexalys_app
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: lexalys-secrets, key: db-password }
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef: { name: lexalys-secrets, key: session-secret }
+            - name: ADMIN_EMAIL
+              value: admin@lexalyslabs.com
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: lexalys-secrets, key: admin-password }
+            - name: COOKIE_SECURE
+              value: "false"
+          # Probes use /health, not the home page, so RESPONSE_DELAY never restarts pods
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m             # required by the HPA to compute utilisation
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi

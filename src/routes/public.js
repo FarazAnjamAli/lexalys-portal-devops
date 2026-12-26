@@ -5,6 +5,7 @@ const db = require('../db');
 const validate = require('../lib/validate');
 const { CATEGORIES, RUSH } = require('../lib/catalogue');
 const { contactLimiter } = require('../lib/limits');
+const { RESPONSE_DELAY_SECONDS, sleep } = require('../lib/delay');
 
 const router = express.Router();
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
@@ -12,6 +13,8 @@ const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 const FEATURED = ['01', '02', '10', '17', '09', '06'];
 
 router.get('/', wrap(async (req, res) => {
+  // RESPONSE_DELAY (Assignment 4): hold the home page for the configured number of seconds
+  if (RESPONSE_DELAY_SECONDS > 0) await sleep(RESPONSE_DELAY_SECONDS * 1000);
   const featured = await db.query(
     `SELECT * FROM services WHERE is_active = 1 AND code IN (?) ORDER BY FIELD(code, ?)`,
     [FEATURED, FEATURED]

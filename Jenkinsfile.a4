@@ -1,0 +1,122 @@
+// ---------------------------------------------------------------------------
+// Assignment 4 - Part III: CI/CD pipeline to the K3s cluster (Jenkins job script path: Jenkinsfile.a4;
+// Jenkinsfile stays the Assignment 3 pipeline)
+// Jenkins runs on the K3s master and reaches the cluster through the k3s
+// kubeconfig (copied to /var/lib/jenkins/.kube/config).
+//
+// Flow: GitHub push -> webhook -> this pipeline
+//   1. Commit info  - who pushed, and the RESPONSE_DELAY value in this commit
+//   2. Build image  - docker build (the image bundles the code and RESPONSE_DELAY)
+//   3. Push image   - docker push to Docker Hub (farazanjamali/lexalys-portal)
+//   4. Deploy       - kubectl apply the YAML files, then kubectl set image
+//   5. Verify       - wait for the rollout and check the home page
+//   6. Email the result to the person who made the push
+// ---------------------------------------------------------------------------
+pipeline {
+    agent any
+
+    triggers {
+        githubPush()          // fired by the GitHub webhook
+    }
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 15, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    environment {
+        IMAGE      = 'farazanjamali/lexalys-portal'
+        NAMESPACE  = 'a4'
+        DEPLOYMENT = 'lexalys-web'
+        CONTAINER  = 'web'
+        APP_PORT   = '30090'
+    }
+
+    stages {
+        stage('Commit info') {
+            steps {
+                script {
+                    env.COMMIT_EMAIL  = sh(script: "git log -1 --pretty=format:'%ae'", returnStdout: true).trim()
+                    env.COMMIT_AUTHOR = sh(script: "git log -1 --pretty=format:'%an'", returnStdout: true).trim()
+                    env.COMMIT_MSG    = sh(script: "git log -1 --pretty=format:'%s'",  returnStdout: true).trim()
+                    env.COMMIT_SHA    = sh(script: "git rev-parse --short HEAD",       returnStdout: true).trim()
+                    env.DELAY         = sh(script: "cat RESPONSE_DELAY 2>/dev/null || echo 0", returnStdout: true).trim()
+                    env.TAG           = "a4-${env.BUILD_NUMBER}-${env.COMMIT_SHA}"
+                    env.PUBLIC_IP     = sh(script: "curl -s --max-time 3 https://checkip.amazonaws.com || hostname -I | awk '{print \$1}'", returnStdout: true).trim()
+                }
+                echo "Commit ${env.COMMIT_SHA} by ${env.COMMIT_AUTHOR} <${env.COMMIT_EMAIL}>: ${env.COMMIT_MSG}"
+                echo "RESPONSE_DELAY in this commit: ${env.DELAY} s -> image ${env.IMAGE}:${env.TAG}"
+            }
+        }
+
+        stage('Build image') {
+            steps {
+                sh 'docker build -t ${IMAGE}:${TAG} -t ${IMAGE}:a4-latest .'
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
+                    sh 'echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin'
+                    sh 'docker push ${IMAGE}:${TAG}'
+                    sh 'docker push ${IMAGE}:a4-latest'
+                }
+            }
+            post {
+                always { sh 'docker logout || true' }
+            }
+        }
+
+        stage('Deploy to K3s') {
+            steps {
+                sh 'kubectl apply -f k8s/'
+                sh 'kubectl -n ${NAMESPACE} set image deployment/${DEPLOYMENT} ${CONTAINER}=${IMAGE}:${TAG}'
+                sh 'kubectl -n ${NAMESPACE} rollout status deployment/${DEPLOYMENT} --timeout=300s'
+                sh 'kubectl -n ${NAMESPACE} get deploy,pods,svc,hpa -o wide'
+            }
+        }
+
+        stage('Verify') {
+            steps {
+                sh '''
+                    for i in $(seq 1 24); do
+                        if curl -fsS -o /dev/null -w "home page answered in %{time_total} s\\n" --max-time 40 "http://localhost:${APP_PORT}/"; then exit 0; fi
+                        sleep 5
+                    done
+                    echo "Home page did not answer"; exit 1
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            sh 'docker image prune -f >/dev/null 2>&1 || true'
+        }
+        always {
+            script {
+                def status = currentBuild.currentResult
+                def color  = status == 'SUCCESS' ? '#1a7f37' : '#cf222e'
+                emailext(
+                    to: env.COMMIT_EMAIL,
+                    subject: "[Jenkins] ${env.JOB_NAME} #${env.BUILD_NUMBER}: ${status} - RESPONSE_DELAY=${env.DELAY}s deployed",
+                    mimeType: 'text/html',
+                    body: """
+                        <h2 style="color:${color}">Pipeline ${status}</h2>
+                        <table cellpadding="4">
+                          <tr><td><b>Commit</b></td><td>${env.COMMIT_SHA}: ${env.COMMIT_MSG}</td></tr>
+                          <tr><td><b>Pushed by</b></td><td>${env.COMMIT_AUTHOR} &lt;${env.COMMIT_EMAIL}&gt;</td></tr>
+                          <tr><td><b>RESPONSE_DELAY</b></td><td>${env.DELAY} s</td></tr>
+                          <tr><td><b>Image</b></td><td>${env.IMAGE}:${env.TAG}</td></tr>
+                          <tr><td><b>Application</b></td><td><a href="http://${env.PUBLIC_IP}:${env.APP_PORT}">http://${env.PUBLIC_IP}:${env.APP_PORT}</a></td></tr>
+                          <tr><td><b>Grafana</b></td><td><a href="http://${env.PUBLIC_IP}:3000">http://${env.PUBLIC_IP}:3000</a></td></tr>
+                          <tr><td><b>Console log</b></td><td><a href="${env.BUILD_URL}console">${env.BUILD_URL}console</a></td></tr>
+                        </table>
+                    """
+                )
+            }
+        }
+    }
+}

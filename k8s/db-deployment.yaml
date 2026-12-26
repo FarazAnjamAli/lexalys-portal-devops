@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lexalys-db
+  namespace: a4
+  labels:
+    app: lexalys-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate                  # only one MySQL pod may mount the volume
+  selector:
+    matchLabels:
+      app: lexalys-db
+  template:
+    metadata:
+      labels:
+        app: lexalys-db
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.4
+          args: ["--innodb-buffer-pool-size=128M", "--performance-schema=OFF"]
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_DATABASE
+              value: lexalys_portal
+            - name: MYSQL_USER
+              value: lexalys_app
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: lexalys-secrets, key: db-root-password }
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: lexalys-secrets, key: db-password }
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: lexalys-db-pvc

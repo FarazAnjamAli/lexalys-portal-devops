@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lexalys-db-pvc
+  namespace: a4
+spec:
+  storageClassName: local-path      # k3s built-in storage class
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi

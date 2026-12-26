@@ -1,0 +1,5 @@
+# Assignment 4 runs in its own namespace, next to the Lab 6 deployment
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: a4
